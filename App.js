@@ -10,6 +10,7 @@ import { AuthProvider } from './src/context/AuthContext';
 import { DataProvider } from './src/context/DataContext';
 import { CurrencyProvider } from './src/context/CurrencyContext';
 import AppNavigator from './src/navigation/AppNavigator';
+import { AdProvider } from './src/context/AdContext';
 
 // Import font files directly
 import { Syne_400Regular } from '@expo-google-fonts/syne/400Regular';
@@ -76,7 +77,9 @@ export default function App() {
           <ThemeProvider>
             <CurrencyProvider>
               <DataProvider>
-                <AppContent />
+                <AdProvider>
+                  <AppContent />
+                </AdProvider>
               </DataProvider>
             </CurrencyProvider>
           </ThemeProvider>

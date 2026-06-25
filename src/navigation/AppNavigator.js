@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useAds } from '../context/AdContext';
 
 // Screens
 
@@ -152,11 +153,18 @@ function MainTabs() {
 export default function AppNavigator() {
   const { colors } = useTheme();
   const { user, isLoading, isPasswordRecovery } = useAuth();
+  const ads = useAds();
+
+  const onNavigationStateChange = useCallback(() => {
+    if (user) {
+      ads.recordNavigation();
+    }
+  }, [user, ads]);
 
   if (isLoading) return null;
 
   return (
-    <NavigationContainer>
+    <NavigationContainer onStateChange={onNavigationStateChange}>
       <Stack.Navigator
         key={isPasswordRecovery ? 'password-recovery' : user ? 'authenticated' : 'unauthenticated'}
         initialRouteName={isPasswordRecovery ? 'ResetPassword' : user ? 'MainTabs' : 'SignIn'}

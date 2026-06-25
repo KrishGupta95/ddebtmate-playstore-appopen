@@ -33,6 +33,7 @@ export default function AddLendScreen({ navigation }) {
   const [note, setNote] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   // Modal state
   const [showCreateError, setShowCreateError] = useState(false);
@@ -68,7 +69,9 @@ export default function AddLendScreen({ navigation }) {
       setShowInvalidAmount(true);
       return;
     }
+    if (savingRef.current) return;
 
+    savingRef.current = true;
     setSaving(true);
     try {
       let parsedDueDate = null;
@@ -92,6 +95,7 @@ export default function AddLendScreen({ navigation }) {
     } catch (e) {
       setShowSaveError(true);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

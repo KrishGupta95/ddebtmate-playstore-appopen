@@ -20,14 +20,27 @@ export default function HistoryScreen({ navigation }) {
   const [activeFilter, setActiveFilter] = useState('All');
 
   const filteredEntries = useMemo(() => {
+    // Pass 1: sum split return amounts by original transaction ID.
+    // Built from ALL entries so cross-entry splits are fully aggregated.
+    const returnTotals = new Map();
+    entries.forEach(entry => {
+      entry.returns.forEach(ret => {
+        returnTotals.set(ret.id, (returnTotals.get(ret.id) || 0) + ret.amount);
+      });
+    });
+
+    // Pass 2: build list, one item per unique return transaction
     const items = [];
+    const seenReturnIds = new Set();
     entries.forEach(entry => {
       const contact = getContactById(entry.contactId);
       if (!contact) return;
       if (activeFilter !== 'All' && entry.status !== activeFilter.toLowerCase()) return;
       items.push({ id: entry.id, type: 'lent', amount: entry.amountLent, timestamp: entry.createdAt, contact, status: entry.status, note: entry.note, entry });
       entry.returns.forEach(ret => {
-        items.push({ id: ret.id, type: 'returned', amount: ret.amount, timestamp: ret.returnedAt, contact, status: entry.status, note: ret.note, entry });
+        if (seenReturnIds.has(ret.id)) return;
+        seenReturnIds.add(ret.id);
+        items.push({ id: ret.id, type: 'returned', amount: returnTotals.get(ret.id), timestamp: ret.returnedAt, contact, status: entry.status, note: ret.note, entry });
       });
     });
     items.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));

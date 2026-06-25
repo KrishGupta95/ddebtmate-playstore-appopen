@@ -28,6 +28,7 @@ import { ConfettiExplosion } from '../components/ConfettiExplosion';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { AlertModal } from '../components/AlertModal';
 import { formatINR, formatTimestamp, formatDate, daysUntilDue } from '../utils/formatting';
+import { useAds } from '../context/AdContext';
 
 const RecordReturnModal = memo(function RecordReturnModal({
   visible,
@@ -263,6 +264,7 @@ export default function ContactDetailScreen({ route, navigation }) {
   const { getContactById, getContactEntries, recordContactReturn, markContactFullyPaid } = useData();
   const { currentCurrency } = useCurrency();
   const insets = useSafeAreaInsets();
+  const ads = useAds();
 
   const contact = getContactById(contactId);
   const entries = getContactEntries(contactId);
@@ -271,6 +273,7 @@ export default function ContactDetailScreen({ route, navigation }) {
   const [isReturnModalVisible, setIsReturnModalVisible] = useState(false);
   const [showMarkAllPaidModal, setShowMarkAllPaidModal] = useState(false);
   const [showRecordReturnError, setShowRecordReturnError] = useState(false);
+  const isMutatingRef = useRef(false);
 
   // ─── Computed Stats ───
   const stats = useMemo(() => {
@@ -282,12 +285,25 @@ export default function ContactDetailScreen({ route, navigation }) {
   }, [entries]);
 
   // ─── Unified Timeline ───
-  // Merge lent entries and return records into one chronological list
+  // Merge lent entries and return records into one chronological list.
+  // buildEntries() may split a single return across multiple lent entries
+  // (waterfall allocation). We aggregate the splits back into one timeline
+  // item per original payment by summing amounts keyed on ret.id.
   const timeline = useMemo(() => {
+    // Pass 1: sum split amounts by original transaction ID
+    const returnTotals = new Map();
+    entries.forEach(entry => {
+      entry.returns.forEach(ret => {
+        returnTotals.set(ret.id, (returnTotals.get(ret.id) || 0) + ret.amount);
+      });
+    });
+
+    // Pass 2: build timeline, one item per unique return transaction
     const items = [];
+    const seenReturnIds = new Set();
 
     entries.forEach(entry => {
-      // Lent item
+      // Lent item — unchanged
       items.push({
         id: `lent_${entry.id}`,
         type: 'lent',
@@ -298,12 +314,14 @@ export default function ContactDetailScreen({ route, navigation }) {
         dueDate: entry.dueDate,
       });
 
-      // Return items from this entry
+      // Return items — deduplicate splits from the same original transaction
       entry.returns.forEach(ret => {
+        if (seenReturnIds.has(ret.id)) return;
+        seenReturnIds.add(ret.id);
         items.push({
-          id: `ret_${entry.id}_${ret.id}`,
+          id: `ret_${ret.id}`,
           type: 'returned',
-          amount: ret.amount,
+          amount: returnTotals.get(ret.id),
           timestamp: ret.returnedAt,
           note: ret.note,
         });
@@ -325,6 +343,8 @@ export default function ContactDetailScreen({ route, navigation }) {
   }, []);
 
   const handleRecordReturn = useCallback(async ({ amount, note }) => {
+    if (isMutatingRef.current) return;
+    isMutatingRef.current = true;
     try {
       await recordContactReturn(contactId, {
         amount,
@@ -335,10 +355,14 @@ export default function ContactDetailScreen({ route, navigation }) {
       if (newPending <= 0) {
         setShowConfetti(true);
       }
+      // Notify ad manager of meaningful completed action
+      ads.recordAction();
     } catch (e) {
       setShowRecordReturnError(true);
+    } finally {
+      isMutatingRef.current = false;
     }
-  }, [closeReturnModal, contactId, recordContactReturn, stats.pending]);
+  }, [ads, closeReturnModal, contactId, recordContactReturn, stats.pending]);
 
   const handleMarkAllPaid = useCallback(() => {
     if (stats.pending <= 0) return;
@@ -346,10 +370,18 @@ export default function ContactDetailScreen({ route, navigation }) {
   }, [stats.pending]);
 
   const confirmMarkAllPaid = useCallback(async () => {
-    setShowMarkAllPaidModal(false);
-    await markContactFullyPaid(contactId);
-    setShowConfetti(true);
-  }, [contactId, markContactFullyPaid]);
+    if (isMutatingRef.current) return;
+    isMutatingRef.current = true;
+    try {
+      setShowMarkAllPaidModal(false);
+      await markContactFullyPaid(contactId);
+      setShowConfetti(true);
+      // Notify ad manager of meaningful completed action
+      ads.recordAction();
+    } finally {
+      isMutatingRef.current = false;
+    }
+  }, [ads, contactId, markContactFullyPaid]);
 
   // ─── Timeline Item Renderer ───
   const renderTimelineItem = useCallback(({ item, index }) => {
